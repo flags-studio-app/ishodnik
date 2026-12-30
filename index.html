@@ -48,6 +48,7 @@ footer{margin-top:auto;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 <div>
 <input id="file" type="file" accept="video/*">
 <label id="pick" class="btn" for="file">Выбрать видео</label>
+<p id="hint" class="note" style="margin-top:8px" hidden>Откроются файлы телефона. Ролик ищи в разделе «Видео» или в папке, а не через значок галереи.</p>
 </div>
 
 <ol id="next" hidden>
@@ -79,11 +80,11 @@ function show(title, text, info, bad) {
   $("facts").hidden = !info;
 }
 
-/* Android иногда даёт прочитать файл только подряд, с начала до конца: кусок из середины он не открывает.
+/* Облачные файлы Android даёт прочитать только подряд, с начала до конца: кусок из середины он не открывает.
    Тогда видео один раз копируется во временное хранилище браузера, и дальше работа идёт с копией. */
 let trace = [];
 async function open(file, my) {
-  trace = [`${file.type || "без типа"}, ${file.size} Б`];
+  trace = [`${system ? "окно файлов" : "обычный выбор"}, ${file.type || "без типа"}, ${file.size} Б, дата ${Math.round((Date.now() - file.lastModified) / 1000)} с назад`];
   const probe = async (name, a, b) => {
     try { const n = (await file.slice(a, b).arrayBuffer()).byteLength; trace.push(name + " " + (n === b - a ? "да" : n)); return n === b - a; }
     catch (e) { trace.push(name + " " + e.name); return false; }
@@ -128,9 +129,9 @@ async function take(file) {
     if (my !== turn) return;
     console.error(e);
     if (e.unread && android) {
-      /* Без accept Android открывает «Файлы» вместо галереи: это другой путь к тому же видео */
-      $("file").removeAttribute("accept"); $("pick").textContent = "Выбрать через «Файлы»"; $("pick").classList.remove("two");
-      show("Телефон не отдал это видео", "Нажми кнопку ниже и найди его в папках телефона: DCIM, Movies или Download.", null, true);
+      system = !system && !!window.showOpenFilePicker;
+      $("pick").textContent = "Выбрать другим способом"; $("pick").classList.remove("two");
+      show("Телефон не отдал это видео", "Попробуй ещё раз кнопкой ниже: откроется другое окно выбора. Ролик ищи в папках DCIM, Movies или Download.", null, true);
     } else show("Не получилось", e instanceof Patch.Problem ? e.message : e.unread ? "Устройство не дало прочитать этот файл. Попробуй другую копию видео." : "Ошибка: " + e.message, null, true);
     $("about").textContent = about + " · " + trace.join(", ") + (e.unread || e instanceof Patch.Problem ? "" : " · " + e.name);
   }
@@ -167,6 +168,26 @@ const ways = {
 const choose = () => ios ? (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.mp4", { type: "video/mp4" })] }) ? "share" : inTg ? null : "link")
   : inTg && android ? (window.showSaveFilePicker ? "dialog" : null) : "link";
 
+/* Android: у видео, выбранного в галерее, система при каждом обращении называет новую дату изменения,
+   браузер считает файл подменённым и отказывается его читать. У файлов из системного окна «Файлы» дата постоянная.
+   showOpenFilePicker всегда открывает это окно, обычный выбор файла открывает его, если не задан accept. */
+let system = android && !!window.showOpenFilePicker;
+if (android) { $("file").removeAttribute("accept"); $("hint").hidden = false; }
+$("pick").onclick = async e => {
+  if (!system) return;
+  e.preventDefault();
+  const t = performance.now();
+  try {
+    const [h] = await showOpenFilePicker({ types: [{ description: "Видео", accept: { "video/*": [".mp4", ".mov", ".m4v"] } }] });
+    take(await h.getFile());
+  } catch (e) {
+    if (e.name === "AbortError" && performance.now() - t > 400) return;
+    console.error(e);
+    system = false;
+    show("Окно выбора не открылось", "Нажми кнопку ещё раз: откроется другое.", null, true);
+    $("about").textContent = about + " · выбор: " + e.name + " " + e.message;
+  }
+};
 $("file").onclick = () => { $("file").value = ""; };
 $("file").onchange = () => { const f = $("file").files[0]; if (f) take(f); };
 $("save").onclick = async () => {
@@ -191,7 +212,7 @@ $("save").onclick = async () => {
   b.disabled = false; b.textContent = "Сохранить видео";
 };
 const eng = navigator.userAgent.match(/Chrome\/(\d+)|OS (\d+[_\d]*) like Mac/);
-const about = ["проба 3", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
+const about = ["проба 4", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
 $("about").textContent = about;
 </script>
 </body>
