@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Исходник</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#fff);--card:var(--tg-theme-secondary-bg-color,#f1f2f6);--text:var(--tg-theme-text-color,#14161a);--dim:var(--tg-theme-subtitle-text-color,#666d78);--go:var(--tg-theme-button-color,#2a7de1);--on:var(--tg-theme-button-text-color,#fff);--bad:var(--tg-theme-destructive-text-color,#c8322b)}
+@media (prefers-color-scheme:dark){:root{--bg:var(--tg-theme-bg-color,#17191d);--card:var(--tg-theme-secondary-bg-color,#23262c);--text:var(--tg-theme-text-color,#f2f3f5);--dim:var(--tg-theme-subtitle-text-color,#a0a7b3);--bad:var(--tg-theme-destructive-text-color,#ff7a70)}}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,system-ui,Roboto,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:480px;min-height:100vh;margin:0 auto;padding:24px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
+h1{font-size:28px;line-height:1.15;letter-spacing:-.02em}
+h1+p{margin-top:8px;color:var(--dim)}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;padding:12px 16px;border:0;border-radius:12px;background:var(--go);color:var(--on);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;text-align:center;cursor:pointer}
+.btn.two{background:var(--card);color:var(--text)}
+.btn:active{opacity:.8}
+.btn:focus-visible,#file:focus-visible+.btn{outline:3px solid var(--text);outline-offset:2px}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+.card{background:var(--card);border-radius:12px;padding:16px}
+.card h2{font-size:19px;line-height:1.25;overflow-wrap:anywhere}
+.card p{margin-top:4px;color:var(--dim)}
+dl{margin-top:12px;display:grid;grid-template-columns:auto 1fr;gap:8px 16px}
+dt{color:var(--dim)}
+dd{text-align:right;font-variant-numeric:tabular-nums}
+.bad h2{color:var(--bad)}
+ol{padding-left:20px;display:grid;gap:8px}
+.note{color:var(--dim);font-size:14px}
+footer{margin-top:auto;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Исходник</h1>
+<p>Готовит видео к загрузке в TikTok. Картинка не меняется, файл остаётся на твоём устройстве.</p>
+</header>
+
+<section id="result" class="card" aria-live="polite" hidden>
+<h2 id="title"></h2>
+<p id="text"></p>
+<dl id="facts"></dl>
+</section>
+
+<button id="save" class="btn" type="button" hidden>Сохранить видео</button>
+<div>
+<input id="file" type="file" accept="video/*">
+<label id="pick" class="btn" for="file">Выбрать видео</label>
+</div>
+
+<ol id="next" hidden>
+<li>Загружай в TikTok сохранённый файл сразу, без редакторов: они пересохранят его заново.</li>
+<li>Перед публикацией включи в настройках ролика загрузку в высоком качестве.</li>
+</ol>
+<p class="note">TikTok всё равно может сжать ролик через несколько часов или дней. Способ помогает не каждому видео.</p>
+<footer id="about"></footer>
+</main>
+<script src="patch.js?v=1"></script>
+<script>
+const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.WebApp, inTg = !!(tg && tg.initData);
+const where = inTg ? tg.platform : "browser";
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
+const android = !ios && /Android/.test(navigator.userAgent);
+let ready = null, turn = 0, stuck = false;
+if (inTg) { tg.ready(); tg.expand(); }
+
+const CODEC = { avc1: "H.264", avc3: "H.264", hvc1: "HEVC", hev1: "HEVC", dvh1: "Dolby Vision", vp09: "VP9", av01: "AV1" };
+const num = (x, d) => x.toLocaleString("ru", { maximumFractionDigits: d });
+const time = s => Math.floor(Math.round(s) / 60) + ":" + String(Math.round(s) % 60).padStart(2, "0");
+
+function show(title, text, info, bad) {
+  $("title").textContent = title; $("text").textContent = text;
+  $("result").classList.toggle("bad", !!bad); $("result").hidden = false;
+  const rows = info ? [["Кадр", `${info.width}×${info.height}`], ["Кадров в секунду", num(info.fps, 0)], ["Битрейт", num(info.mbps, 1) + " Мбит/с"],
+    ["Кодек", CODEC[info.codec] || info.codec], ["Длина", time(info.seconds)], ["Размер", num(info.size / 1e6, 1) + " МБ"]] : [];
+  $("facts").replaceChildren(...rows.flatMap(([a, b]) => { const t = document.createElement("dt"), d = document.createElement("dd"); t.textContent = a; d.textContent = b; return [t, d]; }));
+  $("facts").hidden = !info;
+}
+
+async function take(file) {
+  const my = ++turn;
+  ready = null; $("save").hidden = $("next").hidden = true;
+  show("Готовлю…", file.name);
+  try {
+    const r = await Patch.patch(file);
+    if (my !== turn) return;
+    if (r.already) show("Этот файл уже подготовлен", "Его можно загружать в TikTok как есть.", r.info);
+    else {
+      const m = file.name.match(/^(.*?)(\.[^.]+)?$/);
+      ready = new File([r.blob], (m[1] || "video") + "_tiktok" + (m[2] || ".mp4"), { type: r.blob.type });
+      show("Готово", "Картинка та же, что в исходном файле.", { ...r.info, size: ready.size });
+      stuck = false;
+      $("save").textContent = "Сохранить видео"; $("save").hidden = false;
+    }
+    $("next").hidden = false;
+    $("pick").textContent = "Выбрать другое видео"; $("pick").classList.add("two");
+  } catch (e) {
+    if (my !== turn) return;
+    console.error(e);
+    show("Не получилось", e instanceof Patch.Problem ? e.message : "Не удалось прочитать файл: " + e.message, null, true);
+  }
+}
+
+/* Способы сохранить без сервера. Возвращают true, если файл сохранён или передан системе, false, если пользователь закрыл окно. */
+const ways = {
+  async share() {
+    try { await navigator.share({ files: [ready] }); return true; }
+    catch (e) { if (e.name === "AbortError") return false; throw e; }
+  },
+  async dialog() {
+    const t = performance.now();
+    let h;
+    try { h = await showSaveFilePicker({ suggestedName: ready.name, types: [{ description: "Видео", accept: { [ready.type]: [ready.name.slice(ready.name.lastIndexOf("."))] } }] }); }
+    catch (e) {
+      /* Старый Android отвечает отказом мгновенно, даже не показав окно */
+      if (e.name === "AbortError" && performance.now() - t > 400) return false;
+      throw new Error("окно сохранения не открылось (" + e.name + ")");
+    }
+    const w = await h.createWritable();
+    await ready.stream().pipeTo(w);
+    const back = await h.getFile().catch(() => null);
+    if (back && back.size !== ready.size) throw new Error("записалось " + back.size + " из " + ready.size + " байт");
+    return true;
+  },
+  async link() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(ready); a.download = ready.name;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 600000);
+    return true;
+  }
+};
+const choose = () => ios ? (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.mp4", { type: "video/mp4" })] }) ? "share" : inTg ? null : "link")
+  : inTg && android ? (window.showSaveFilePicker ? "dialog" : null) : "link";
+
+$("file").onchange = () => { const f = $("file").files[0]; if (f) take(f); $("file").value = ""; };
+$("save").onclick = async () => {
+  if (stuck) return tg.openLink(location.origin + location.pathname, { try_browser: "chrome" });
+  if (!ready) return;
+  const b = $("save"), way = choose(), my = turn;
+  b.disabled = true; b.textContent = "Сохраняю…";
+  try {
+    if (!way) throw new Error("здесь нет способа сохранить файл");
+    if (await ways[way]() && my === turn) { $("title").textContent = way === "link" ? "Файл в загрузках" : "Сохранено"; }
+  } catch (e) {
+    console.error(e);
+    if (my !== turn) { b.disabled = false; return; }
+    $("title").textContent = "Не сохранилось";
+    $("text").textContent = "Телефон не дал сохранить файл: " + (e.message || e.name) + ".";
+    if (inTg) {
+      $("text").textContent += " Открой эту же страницу в браузере и выбери видео там.";
+      stuck = true; b.textContent = "Открыть в браузере"; b.disabled = false;
+      return;
+    }
+  }
+  b.disabled = false; b.textContent = "Сохранить видео";
+};
+const eng = navigator.userAgent.match(/Chrome\/(\d+)|OS (\d+[_\d]*) like Mac/);
+$("about").textContent = ["проба 1", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
+</script>
+</body>
+</html>
