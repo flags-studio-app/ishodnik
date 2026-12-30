@@ -65,13 +65,13 @@ footer{margin-top:auto;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 <footer id="about"></footer>
 </main>
 <script src="patch.js?v=1"></script>
-<script src="send.js?v=2"></script>
+<script src="send.js?v=3"></script>
 <script>
 const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.WebApp, inTg = !!(tg && tg.initData);
 const where = inTg ? tg.platform : "browser";
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
 const android = !ios && /Android/.test(navigator.userAgent);
-const VERSION = 8;
+const VERSION = 9;
 const RELAY = "https://nemyl.flags-studio.workers.dev";
 let ready = null, turn = 0, other = false, net = null;
 if (inTg) { tg.ready(); tg.expand(); }
@@ -176,11 +176,15 @@ const ways = {
     if (!yes) { if (performance.now() - t < 600) throw new Error("Telegram отказался скачивать файл"); return false; }
     const lock = navigator.wakeLock && await navigator.wakeLock.request("screen").catch(() => null);
     tg.enableClosingConfirmation(); $("choice").hidden = true; $("bar").value = 0; $("bar").hidden = false;
-    $("title").textContent = "Сохраняю"; $("text").textContent = "Не закрывай это окно, пока файл не сохранится.";
+    const stay = "Не выходи из Telegram, пока файл не сохранится: в другом приложении передача встаёт на паузу.", marks = [];
+    $("title").textContent = "Сохраняю"; $("text").textContent = stay;
     try {
       return await Relay.send(ticket, file, (x, wait) => {
         $("bar").value = x; $("save").textContent = `Сохраняю: ${Math.floor(x * 100)} %`;
-        $("text").textContent = wait ? "Жду, когда Telegram начнёт скачивать." : "Не закрывай это окно, пока файл не сохранится.";
+        /* Скорость и остаток по последним 20 секундам */
+        const now = performance.now(); marks.push([now, x]); while (marks.length > 2 && now - marks[0][0] > 20000) marks.shift();
+        const sec = (now - marks[0][0]) / 1000, v = (x - marks[0][1]) * file.size / sec, left = (1 - x) * file.size / v;
+        $("text").textContent = wait ? "Жду, когда Telegram начнёт скачивать." : sec > 2 && v > 0 ? `${num(v * 8 / 1e6, 1)} Мбит/с, осталось ${left < 60 ? "меньше минуты" : "около " + Math.round(left / 60) + " мин"}. ${stay}` : stay;
       }, () => my === turn);
     } finally { tg.disableClosingConfirmation(); $("choice").hidden = false; $("bar").hidden = true; lock && lock.release().catch(() => {}); }
   }
