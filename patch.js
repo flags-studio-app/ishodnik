@@ -36,7 +36,7 @@
     while (a + 8 <= b) {
       let size = u32(u, a), head = 8;
       if (size === 1 && a + 16 <= b) { size = u64(u, a + 8); head = 16; } else if (size === 0) size = b - a;
-      if (size < head || a + size > b) throw new Problem("Файл повреждён или докачан не до конца.");
+      if (size < head || a + size > b) throw new Problem("Файл повреждён или скачан не до конца.");
       yield { type: name(u, a + 4), at: a, body: a + head, end: a + size };
       a += size;
     }
@@ -57,10 +57,10 @@
       let size = u32(h, 0), open = false;
       if (size === 1 && h.length === 16) size = u64(h, 8); else if (size === 0) { size = file.size - at; open = true; }
       const type = name(h, 4);
-      if (!list.length && !/^(ftyp|moov|mdat|free|skip|wide)$/.test(type)) throw new Problem("Это не MP4 и не MOV.");
-      if (size < 8 || at + size > file.size) throw new Problem("Файл повреждён или докачан не до конца.");
+      if (!list.length && !/^(ftyp|moov|mdat|free|skip|wide)$/.test(type)) throw new Problem("Нужен файл MP4 или MOV.");
+      if (size < 8 || at + size > file.size) throw new Problem("Файл повреждён или скачан не до конца.");
       list.push({ type, at, end: at + size, open });
-      if (list.length > 5000) throw new Problem("Необычное устройство файла, такой пока не поддерживается.");
+      if (list.length > 5000) throw new Problem("Пересохрани видео в любом редакторе и выбери его снова.");
       at += size;
     }
     return list;
@@ -78,10 +78,22 @@
       seconds: (v1 ? u64(m, mdhd.body + 24) : u32(m, mdhd.body + 16)) / u32(m, mdhd.body + (v1 ? 20 : 12)) };
   }
 
+  /* Под именем mp4a бывает и MP3: вид звука записан внутри esds. Если его не нашли, считаем, что это AAC */
+  function isAac(m, t) {
+    let p = t.stsd.body;
+    while (p + 4 <= t.stsd.end && name(m, p) !== "esds") p++;
+    p += 8;
+    const enter = tag => { if (m[p++] !== tag) return false; while (m[p++] & 128); return true; };
+    if (p >= t.stsd.end || !enter(3)) return true;
+    const flags = m[p + 2];
+    p += 3 + (flags & 128 ? 2 : 0) + (flags & 64 ? 1 + m[p + 3 + (flags & 128 ? 2 : 0)] : 0) + (flags & 32 ? 2 : 0);
+    return !enter(4) || [0x40, 0x66, 0x67, 0x68].includes(m[p]);
+  }
+
   /* Все кусочки звука: размер, адрес, номер блока */
   function samples(m, t) {
     const z = t.one("stsz"), c = t.one("stsc"), o = t.one("stco"), w = t.one("co64");
-    if (!z || !c || !(o || w)) throw new Problem("Необычное устройство звука, такой файл пока не поддерживается.");
+    if (!z || !c || !(o || w)) throw new Problem("Пересохрани видео в любом редакторе и выбери его снова.");
     const same = u32(m, z.body + 4), count = u32(m, z.body + 8);
     const chunks = u32(m, (o || w).body + 4), runs = u32(m, c.body + 4);
     const offsets = [], per = [], list = [];
@@ -96,7 +108,7 @@
         list.push({ at, size }); at += size;
       }
     }
-    if (list.length !== count || per.reduce((n, p) => n + p[0], 0) !== count) throw new Problem("Файл повреждён: не сошлось число кусочков звука.");
+    if (list.length !== count || per.reduce((n, p) => n + p[0], 0) !== count) throw new Problem("Пересохрани видео в любом редакторе и выбери его снова.");
     return { list, offsets, per, wide: !!w };
   }
 
@@ -116,26 +128,26 @@
   /* Возвращает { blob, info, already }. blob собран из кусков исходного файла, целиком в память он не читается. */
   async function patch(file) {
     const list = await top(file);
-    if (list.some(b => b.type === "moof")) throw new Problem("Это видео записано потоком (так пишут некоторые программы записи экрана). Сохрани его обычным MP4 из редактора и выбери снова.");
+    if (list.some(b => b.type === "moof")) throw new Problem("Пересохрани видео в любом редакторе и выбери его снова.");
     const moov = list.find(b => b.type === "moov"), mdat = list.find(b => b.type === "mdat");
-    if (!moov || !mdat) throw new Problem("В файле нет оглавления: видео записалось не до конца.");
-    if (moov.end - moov.at > 1 << 26) throw new Problem("Слишком длинное видео.");
+    if (!moov || !mdat) throw new Problem("Файл записан не до конца.");
+    if (moov.end - moov.at > 1 << 26) throw new Problem("Оно слишком длинное.");
     const raw = await read(file, moov.at, moov.end), root = [...boxes(raw, 0, raw.length)][0], m = raw;
     const tracks = find(m, root.body, root.end, "trak").map(t => track(m, t)).filter(Boolean);
     const info = facts(file, m, tracks);
     if (!info.width) throw new Problem("В файле нет видео.");
-    const sound = tracks.filter(t => t.kind === "soun" && t.codec === "mp4a");
-    if (!sound.length) throw new Problem("В видео нет звука AAC, а способ работает через него. Добавь любую музыку в редакторе и выбери файл снова.");
-    if (sound.length > 1) throw new Problem("В видео две звуковые дорожки. Сохрани его из редактора с одной.");
+    const sound = tracks.filter(t => t.kind === "soun" && t.codec === "mp4a" && isAac(m, t));
+    if (!sound.length) throw new Problem("В нём нет подходящего звука. Добавь музыку в любом редакторе и выбери видео снова.");
+    if (sound.length > 1) throw new Problem("В нём две звуковые дорожки. Пересохрани видео в любом редакторе и выбери его снова.");
     const a = sound[0], s = samples(m, a), tail = s.list.slice(-TAIL);
-    if (tail.length < TAIL) throw new Problem("Слишком короткий звук.");
-    for (const x of tail) if (x.at + x.size > file.size) throw new Problem("Файл повреждён или докачан не до конца.");
+    if (tail.length < TAIL) throw new Problem("Звук слишком короткий.");
+    for (const x of tail) if (x.at + x.size > file.size) throw new Problem("Файл повреждён или скачан не до конца.");
     const ends = await Promise.all(tail.map(x => read(file, x.at, x.at + EMPTY.length)));
     if (ends.every((e, i) => tail[i].size >= EMPTY.length && EMPTY.every((b, k) => e[k] === b))) return { blob: file, info, already: true };
 
     /* Тихий конец: кусочки меньше пустышки, поэтому они выносятся в новый блок в конце файла */
     const small = tail.some(x => x.size < EMPTY.length);
-    if (small && list[list.length - 1].open) throw new Problem("Необычное устройство файла, такой пока не поддерживается.");
+    if (small && list[list.length - 1].open) throw new Problem("Пересохрани видео в любом редакторе и выбери его снова.");
 
     /* Новое оглавление встаёт в начало, на месте старого размера остаётся пустой блок free */
     const S = moov.end - moov.at, first = list[0].type === "ftyp" ? list[0].end : 0;
@@ -149,7 +161,7 @@
         v.setUint32(4, list.length);
         list.forEach((o, i) => {
           if (wide) { v.setUint32(8 + 8 * i, Math.floor(o / 4294967296)); v.setUint32(12 + 8 * i, o % 4294967296); return; }
-          if (o > 4294967295) throw new Problem("Файлы больше 4 ГБ не поддерживаются.");
+          if (o > 4294967295) throw new Problem("Файл больше 4 ГБ.");
           v.setUint32(8 + 4 * i, o);
         });
         return out;
