@@ -64,6 +64,7 @@ const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.We
 const where = inTg ? tg.platform : "browser";
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
 const android = !ios && /Android/.test(navigator.userAgent);
+const VERSION = 5;
 let ready = null, turn = 0, stuck = false;
 if (inTg) { tg.ready(); tg.expand(); }
 
@@ -80,31 +81,38 @@ function show(title, text, info, bad) {
   $("facts").hidden = !info;
 }
 
-/* Облачные файлы Android даёт прочитать только подряд, с начала до конца: кусок из середины он не открывает.
+/* Два случая, когда Android не даёт читать видео кусками: облачный файл отдаётся только подряд,
+   а видео из галереи можно открыть лишь в первые мгновения после выбора (почему, написано ниже у выбора файла).
    Тогда видео один раз копируется во временное хранилище браузера, и дальше работа идёт с копией. */
 let trace = [];
+async function copy(file, my) {
+  let got = 0, shown = 0;
+  try {
+    const c = await new Response(file.stream().pipeThrough(new TransformStream({
+      transform(x, k) {
+        got += x.length; k.enqueue(x);
+        if (my === turn && got - shown > 4e6) { shown = got; $("text").textContent = `Копирую видео: ${num(got / 1e6, 0)} МБ`; }
+      }
+    }))).blob();
+    trace.push("копия " + c.size);
+    return c.size > 64 ? c : null;
+  } catch (e) { trace.push("копия " + e.name + " на " + got); return null; }
+}
 async function open(file, my) {
-  trace = [`${system ? "окно файлов" : "обычный выбор"}, ${file.type || "без типа"}, ${file.size} Б, дата ${Math.round((Date.now() - file.lastModified) / 1000)} с назад`];
+  trace = [];
+  const now = Date.now();
+  /* Копия начинается первой строкой: размер и дату файла спрашиваем только после этого, каждый вопрос занимает время */
+  const early = android && !system ? copy(file, my) : null, n = file.size;
+  trace.unshift(`${system ? "окно файлов" : "обычный выбор"}, ${file.type || "без типа"}, ${n} Б, дата ${Math.round((now - file.lastModified) / 1000)} с назад`);
+  const done = early && await early;
+  if (done && (!n || done.size === n)) return done;
   const probe = async (name, a, b) => {
     try { const n = (await file.slice(a, b).arrayBuffer()).byteLength; trace.push(name + " " + (n === b - a ? "да" : n)); return n === b - a; }
     catch (e) { trace.push(name + " " + e.name); return false; }
   };
-  const n = file.size;
   if (n > 64 && await probe("начало", 0, 16) && await probe("середина", n >> 1, (n >> 1) + 16) && await probe("конец", n - 16, n)) return file;
-  for (let i = 0; i < 2; i++) {
-    let got = 0, shown = 0;
-    try {
-      const copy = await new Response(file.stream().pipeThrough(new TransformStream({
-        transform(c, k) {
-          got += c.length; k.enqueue(c);
-          if (my === turn && got - shown > 4e6) { shown = got; $("text").textContent = `Копирую видео: ${num(got / 1e6, 0)}${n ? " из " + num(n / 1e6, 0) : ""} МБ`; }
-        }
-      }))).blob();
-      trace.push("копия " + copy.size);
-      if (copy.size > 64) return copy;
-    } catch (e) { trace.push("копия " + e.name + " на " + got); }
-    await new Promise(k => setTimeout(k, 700));
-  }
+  const again = await copy(file, my);
+  if (again && (!n || again.size === n)) return again;
   const e = new Error("read"); e.unread = true; throw e;
 }
 
@@ -212,8 +220,13 @@ $("save").onclick = async () => {
   b.disabled = false; b.textContent = "Сохранить видео";
 };
 const eng = navigator.userAgent.match(/Chrome\/(\d+)|OS (\d+[_\d]*) like Mac/);
-const about = ["проба 4", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
+const about = ["проба " + VERSION, where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
 $("about").textContent = about;
+/* Телефон до 10 минут держит старую страницу: если на сервере уже новая, перезагружаемся, пока ничего не выбрано */
+fetch(location.pathname, { cache: "no-cache" }).then(r => r.ok ? r.text() : "").then(t => {
+  const v = t.match(/const VERSION = (\d+);/);
+  if (v && +v[1] > VERSION && !turn && !sessionStorage.getItem("v" + v[1])) { sessionStorage.setItem("v" + v[1], "1"); location.reload(); }
+}).catch(() => {});
 </script>
 </body>
 </html>
