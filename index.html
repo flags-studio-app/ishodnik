@@ -14,8 +14,9 @@ body{background:var(--page);color:var(--text);font:16px/1.4 -apple-system,system
 main{max-width:460px;min-height:var(--tg-viewport-stable-height,100vh);margin:0 auto;padding:20px 16px calc(12px + max(env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px)));display:flex;flex-direction:column;gap:20px}
 .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px}
 main[data-s=done],main[data-s=same]{--tall:30vh}
+main[data-s=look],main[data-s=card]{--tall:58vh;--max:560px}
 
-.frame{position:relative;width:min(100%,calc(min(var(--tall),440px)*var(--ar)));aspect-ratio:var(--ar);border-radius:24px;overflow:hidden;background:var(--card);box-shadow:0 18px 44px -18px rgba(0,0,0,.45);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+.frame{position:relative;width:min(100%,calc(min(var(--tall),var(--max,440px))*var(--ar)));aspect-ratio:var(--ar);border-radius:24px;overflow:hidden;background:var(--card);box-shadow:0 18px 44px -18px rgba(0,0,0,.45);transition:width .35s cubic-bezier(.2,.8,.2,1)}
 .frame img,.frame canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .frame canvas{animation:in .4s both}
 .hero{position:absolute;inset:0;--x:50%;touch-action:none;cursor:ew-resize;outline:0}
@@ -42,13 +43,18 @@ main[data-s=done],main[data-s=same]{--tall:30vh}
 @keyframes in{from{opacity:.3;transform:translateY(6px)}}
 h1{font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
 .words p{margin-top:8px;color:var(--dim);font-size:16px;text-wrap:balance;font-variant-numeric:tabular-nums}
+.words p.bad{color:var(--tg-theme-destructive-text-color,#d8453e)}
+#ask{width:100%}
+#url{display:block;width:100%;min-height:54px;padding:0 16px;border:2px solid transparent;border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:17px;outline:0;user-select:text;-webkit-user-select:text;transition:border-color .15s}
+#url:focus{border-color:var(--link)}
+#url::placeholder{color:var(--dim);opacity:1}
 .tips{width:100%;padding:0;list-style:none;background:var(--card);border-radius:16px;overflow:hidden}
 .tips li{display:flex;align-items:center;gap:14px;padding:13px 16px;font-size:16px;line-height:1.3;position:relative}
 .tips li+li::before{content:"";position:absolute;top:0;left:54px;right:0;height:1px;background:var(--dim);opacity:.22}
 .tips svg{flex:none;color:var(--link)}
 
 .dock{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;min-height:134px}
-main[data-s=start] .dock{min-height:0}
+main[data-s=start] .dock,main[data-s=link] .dock,main[data-s=look] .dock,main[data-s=card] .dock{min-height:0}
 .note{color:var(--dim);font-size:14px;text-align:center;margin-bottom:10px}
 .btn{order:2;display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;padding:10px 16px;border:0;border-radius:14px;background:none;color:var(--link);font-family:inherit;font-size:17px;font-weight:500;line-height:1.2;text-align:center;cursor:pointer;transition:transform .12s,opacity .12s}
 a.btn{text-decoration:none;order:3}
@@ -75,22 +81,24 @@ main:not([data-s=start]) #panel{display:none}
 #subs button{flex:none;width:auto;min-height:44px;padding:0 16px;font-size:15px;border-radius:12px}
 @keyframes dim{from{opacity:0}}
 @keyframes up{from{transform:translateY(60px);opacity:0}}
-@media (max-height:560px){#gate img.rin{max-height:24vh}main{--tall:40vh;gap:14px}.stage{gap:16px}.oops{width:200px}}
+@media (max-height:560px){#gate img.rin{max-height:24vh}main{--tall:40vh;gap:14px}.stage{gap:16px}.oops{width:200px}main[data-s=link] .oops{width:132px}}
 @media (prefers-reduced-motion:reduce){.frame canvas,.words.new,.tick,#gate,#gate *{animation:none}}
 </style>
 </head>
 <body>
 <main id="app" data-s="start">
 <section class="stage">
-<div class="frame" id="frame" data-on="start work ready saving done same">
+<div class="frame" id="frame" data-on="start work ready saving done same look card">
 <div class="hero" id="hero" data-on="start" role="slider" tabindex="0" aria-label="Сравнить качество" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><img src="hero.jpg" alt="" draggable="false"><img class="soft" src="hero-soft.jpg" alt="" draggable="false"><i></i><b><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5"/></svg></b></div>
-<div data-on="work ready saving done same" hidden id="shot"></div>
+<div data-on="work ready saving done same look card" hidden id="shot"></div>
 <span class="chip" id="len" data-on="ready done same" hidden></span>
-<div class="ring spin" id="ring" data-on="work saving" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Готовность"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" pathLength="100"/></svg><span id="pct"></span></div>
+<div class="ring spin" id="ring" data-on="work saving look" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Готовность"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" pathLength="100"/></svg><span id="pct"></span></div>
 <div class="tick" data-on="done same" hidden aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
 </div>
 <div class="oops" data-on="fail" hidden aria-hidden="true"><img src="oops.webp" width="640" height="555" alt=""></div>
+<div class="oops" data-on="link" hidden aria-hidden="true"><img id="rin" width="600" height="640" alt=""></div>
 <div class="words" id="words" aria-live="polite"><h1 id="title">Подготовь видео для TikTok</h1><p id="text">Чтобы после загрузки оно меньше теряло в качестве</p></div>
+<form id="ask" data-on="link" hidden novalidate><input id="url" type="text" inputmode="url" enterkeyhint="go" maxlength="2000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ссылка на видео" aria-label="Ссылка на видео из TikTok" aria-describedby="text"></form>
 <ul class="tips" data-on="done same" hidden>
 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.5V4.5m0 0L7.5 9M12 4.5 16.5 9M5 15.5v2A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-2"/></svg>Загружай в TikTok сразу, без редактора</li>
 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7.5 9.5v5M7.5 12h3.2M10.7 9.5v5M13.8 9.5v5h1a2.5 2.5 0 0 0 0-5z"/></svg>Включи там загрузку в высоком качестве</li>
@@ -102,6 +110,8 @@ main:not([data-s=start]) #panel{display:none}
 <button id="stop" class="btn" type="button" data-on="saving" hidden>Отменить</button>
 <input id="file" type="file" accept="video/*">
 <label id="pick" class="btn main" for="file">Выбрать видео</label>
+<button id="go" class="btn main" type="submit" form="ask" data-on="link" hidden>Проверить</button>
+<button id="links" class="btn" type="button" hidden>Проверить ссылку</button>
 <a id="panel" class="btn" href="admin.html" hidden>Админка</a>
 <p id="about" hidden></p>
 </section>
@@ -114,7 +124,7 @@ const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.We
 const where = inTg ? tg.platform : "browser";
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
 const android = !ios && /Android/.test(navigator.userAgent);
-const VERSION = 15;
+const VERSION = 16;
 const RELAY = "https://nemyl.flags-studio.workers.dev";
 let ready = null, fact = "", turn = 0, other = false, net = null, job = null;
 const since = v => inTg && tg.isVersionAtLeast(v);
@@ -127,7 +137,7 @@ const num = (x, d) => x.toLocaleString("ru", { maximumFractionDigits: d });
 const time = s => Math.floor(Math.round(s) / 60) + ":" + String(Math.round(s) % 60).padStart(2, "0");
 const facts = i => { const p = Math.min(i.width, i.height); return [p >= 2160 ? "4K" : p >= 1440 ? "2K" : p + "p", num(i.fps, 0) + " к/с", num(i.size / 1e6, i.size < 1e8 ? 1 : 0) + " МБ"].join(" · "); };
 
-/* Экраны: start, work, ready, saving, done, same (файл уже подготовлен), fail. Что где видно, записано в data-on. */
+/* Экраны: start, work, ready, saving, done, same (файл уже подготовлен), fail, а также link, look, card: проверка ролика TikTok по ссылке. Что где видно, записано в data-on. */
 let state = "start", diag = "";
 class Say extends Error { constructor(title, text) { super(title + ": " + text); this.say = [title, text]; } }
 function view(to, title, text = "") {
@@ -135,15 +145,18 @@ function view(to, title, text = "") {
   $("app").dataset.s = state = to;
   for (const x of document.querySelectorAll("[data-on]")) x.hidden = !x.dataset.on.split(" ").includes(lost ? "ready" : to);
   $("title").textContent = title; $("text").textContent = text.includes(". ") ? text : text.replace(/\.$/, "");
+  $("text").classList.remove("bad");
   $("words").classList.remove("new"); void $("words").offsetWidth; $("words").classList.add("new");
   const relay = ready && choose() === "relay";
   $("note").hidden = !(relay && (to === "ready" || to === "saving"));
   $("note").textContent = to === "saving" ? "Не выходи из Telegram, пока видео сохраняется" : "Видео пройдёт через сервер и не останется на нём";
   $("save").hidden = !(ready && (to === "ready" || to === "done" || lost)); $("save").classList.toggle("main", to !== "done");
   $("save").textContent = to === "done" ? "Сохранить ещё раз" : lost ? "Попробовать ещё раз" : "Сохранить";
-  $("pick").hidden = to === "work" || to === "saving"; $("pick").classList.toggle("main", $("save").hidden || to === "done");
-  $("pick").textContent = to === "start" ? "Выбрать видео" : "Выбрать другое видео";
-  if (to === "work" || to === "saving") ring();
+  $("pick").hidden = ["work", "saving", "link", "look"].includes(to); $("pick").classList.toggle("main", $("save").hidden || to === "done");
+  $("pick").textContent = to === "start" ? "Выбрать видео" : to === "card" ? "Подготовить своё видео" : "Выбрать другое видео";
+  $("links").hidden = !inTg || to !== "start" && to !== "card"; $("links").textContent = to === "card" ? "Проверить другую ссылку" : "Проверить ссылку";
+  if (since("6.1")) tg.BackButton[["link", "look", "card"].includes(to) ? "show" : "hide"]();
+  if (["work", "saving", "look"].includes(to)) ring();
 }
 /* Кольцо поверх видео: без числа крутится, с числом показывает проценты */
 function ring(x) {
@@ -267,7 +280,7 @@ const gate = {
   },
   draw(need, pressed) {
     const was = !$("gate").hidden, on = need.length > 0 && (was || !job && state !== "work"), many = need.length > 1;
-    if (was && !on) buzz("success");
+    if (was && !on) { buzz("success"); if (look.wait) look.run(); }
     $("gate").hidden = !on; $("app").inert = on;
     if (since("7.10")) tg.setBottomBarColor(on && tg.themeParams.section_bg_color || "secondary_bg_color");   // полоса под окном того же цвета, что и окно
     if (!on) return;
@@ -290,6 +303,43 @@ const gate = {
 $("check").onclick = () => { buzz(); gate.show = false; gate.ask(false, true); };
 document.addEventListener("visibilitychange", () => gate.back());
 if (since("8.0")) tg.onEvent("activated", () => gate.back());
+
+/* Проверка ролика TikTok по ссылке. Читает его и рисует картинку сервер (relay/look.js), такая же приходит в чат бота */
+const look = {
+  wait: false,   // проверка ждёт подписку на канал
+  ask(error) {
+    this.wait = false; if (!$("rin").src) $("rin").src = "look.webp";
+    view("link", "Проверь видео из TikTok", error || "Вставь ссылку, и я покажу, сжато ли оно");
+    if (error) { $("text").classList.add("bad"); buzz("error"); }
+  },
+  async run() {
+    const link = $("url").value.trim(), my = ++turn; this.wait = false;
+    if (!link) return $("url").focus();
+    $("url").blur(); $("shot").replaceChildren(); ratio(.8); view("look", "Смотрю видео", "Это займёт несколько секунд");
+    try {
+      const r = await fetch(RELAY + "/look", { method: "POST", body: JSON.stringify({ init: tg.initData, link }), signal: AbortSignal.timeout(45000) }), facts = r.headers.get("x-facts");
+      if (!facts) {
+        const x = await r.json(); if (my !== turn) return;
+        this.ask(x.need ? "" : x.error || "Не получилось проверить. Попробуй ещё раз.");
+        if (x.need) { this.wait = true; gate.draw(x.need); }
+        return;
+      }
+      const v = JSON.parse(decodeURIComponent(facts)), i = new Image(), url = URL.createObjectURL(await r.blob());
+      i.src = url; await i.decode().finally(() => URL.revokeObjectURL(url)); if (my !== turn) return;
+      i.alt = `TikTok ${v.ok ? "не сжал" : "сжал"} это видео: ` + facts_(v); $("shot").replaceChildren(i);
+      const d = new Date(v.at * 1000), n = { one: "", few: "а" }[new Intl.PluralRules("ru").select(v.views)] ?? "ов";
+      view("card", "@" + v.user, `${num(v.views, 0)} просмотр${n} · ${d.toLocaleDateString("ru", { day: "numeric", month: "long", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }).replace(/ г\.$/, "")}`);
+      buzz(v.ok ? "success" : "warning");
+    } catch (e) { console.warn(e); if (my === turn) this.ask("Нет связи. Попробуй ещё раз."); }
+  },
+  home() { turn++; this.wait = false; ratio(.75); view("start", ...START); }
+};
+const START = [$("title").textContent, $("text").textContent], facts_ = v => facts({ width: v.w, height: v.h, fps: v.fps, size: v.size });
+$("links").hidden = !inTg;
+$("links").onclick = () => { buzz(); $("url").value = ""; look.ask(); $("url").focus(); };
+$("ask").onsubmit = e => { e.preventDefault(); buzz(); look.run(); };
+$("url").onpaste = () => setTimeout(() => { if (/tiktok\.com\/\S/i.test($("url").value)) look.run(); });   // вставили ссылку: проверяем сразу
+if (since("6.1")) tg.BackButton.onClick(() => state === "card" ? look.ask() : look.home());
 
 /* Способы сохранить. Возвращают true, если файл сохранён или передан системе, false, если пользователь закрыл окно. */
 const ways = {
