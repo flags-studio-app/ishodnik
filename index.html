@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Исходник</title>
+<title>Не мыль</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:var(--tg-theme-bg-color,#fff);--card:var(--tg-theme-secondary-bg-color,#f1f2f6);--text:var(--tg-theme-text-color,#14161a);--dim:var(--tg-theme-subtitle-text-color,#666d78);--go:var(--tg-theme-button-color,#2a7de1);--on:var(--tg-theme-button-text-color,#fff);--bad:var(--tg-theme-destructive-text-color,#c8322b)}
@@ -34,7 +34,7 @@ footer{margin-top:auto;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 <body>
 <main>
 <header>
-<h1>Исходник</h1>
+<h1>Не мыль</h1>
 <p>Готовит видео к загрузке в TikTok. Картинка не меняется, файл остаётся на твоём устройстве.</p>
 </header>
 
@@ -157,7 +157,7 @@ $("save").onclick = async () => {
   b.disabled = false; b.textContent = "Сохранить видео";
 };
 const eng = navigator.userAgent.match(/Chrome\/(\d+)|OS (\d+[_\d]*) like Mac/);
-$("about").textContent = ["проба 1", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
+$("about").textContent = ["проба 2", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
 </script>
 </body>
 </html>
