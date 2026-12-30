@@ -79,21 +79,22 @@ main[data-s=start] .dock{min-height:0}
 <section class="dock">
 <p class="note" id="note" hidden></p>
 <button id="save" class="btn" type="button" hidden>Сохранить</button>
+<button id="stop" class="btn" type="button" data-on="saving" hidden>Отменить</button>
 <input id="file" type="file" accept="video/*">
 <label id="pick" class="btn main" for="file">Выбрать видео</label>
 <p id="about" hidden></p>
 </section>
 </main>
 <script src="patch.js?v=2"></script>
-<script src="send.js?v=3"></script>
+<script src="send.js?v=4"></script>
 <script>
 const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.WebApp, inTg = !!(tg && tg.initData);
 const where = inTg ? tg.platform : "browser";
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
 const android = !ios && /Android/.test(navigator.userAgent);
-const VERSION = 10;
+const VERSION = 11;
 const RELAY = "https://nemyl.flags-studio.workers.dev";
-let ready = null, turn = 0, other = false, net = null;
+let ready = null, fact = "", turn = 0, other = false, net = null, job = null;
 const since = v => inTg && tg.isVersionAtLeast(v);
 if (inTg) { tg.ready(); tg.expand(); }
 if (since("6.1")) { tg.setHeaderColor("secondary_bg_color"); tg.setBackgroundColor("secondary_bg_color"); }
@@ -182,6 +183,8 @@ async function open(file, my) {
 
 async function take(file) {
   const my = ++turn;
+  if (job) { Relay.cancel(job.ticket); job.stop.abort(); }
+  memo.drop();
   ready = null; other = false; diag = ""; $("shot").replaceChildren(); ratio(9 / 16);
   view("work", "Готовлю видео");
   try {
@@ -197,7 +200,8 @@ async function take(file) {
       const m = file.name.match(/^(.*?)(\.[^.]+)?$/);
       ready = new File([r.blob], (m[1] || "video") + "_tiktok" + (m[2] || ".mp4"), { type: r.blob.type });
       if (choose() === "relay") net = Relay.probe(RELAY);
-      view("ready", "Видео готово", facts({ ...r.info, size: ready.size }));
+      fact = facts({ ...r.info, size: ready.size });
+      view("ready", "Видео готово", fact);
     }
     buzz("success");
   } catch (e) {
@@ -229,23 +233,60 @@ const ways = {
   async relay() {
     if (!tg.downloadFile || !tg.isVersionAtLeast("8.0")) throw new Say("Нужен новый Telegram", "Обнови приложение, чтобы сохранять видео.");
     if (!await net && !await (net = Relay.probe(RELAY))) throw new Say("Не получается соединиться", "Попробуй другой интернет: мобильный вместо Wi-Fi или наоборот.");
-    const file = ready, my = turn, ticket = await Relay.ticket(RELAY, file), t = performance.now();
+    const file = ready, ticket = await Relay.ticket(RELAY, file), t = performance.now();
+    memo.keep(ticket, file);
     const yes = await new Promise((k, f) => { try { tg.downloadFile({ url: ticket.url, file_name: file.name }, k); } catch (e) { f(e); } });
-    if (!yes) { if (performance.now() - t < 600) throw new Say("Telegram не начал скачивание", "Попробуй ещё раз."); return false; }
-    const lock = navigator.wakeLock && await navigator.wakeLock.request("screen").catch(() => null);
-    tg.enableClosingConfirmation(); if (since("7.7")) tg.disableVerticalSwipes();
-    view("saving", "Сохраняю", "Начинаю…"); ring(0);
-    const marks = [];
-    try {
-      return await Relay.send(ticket, file, (x, wait) => {
-        ring(x);
-        /* Остаток по скорости последних 20 секунд */
-        const now = performance.now(); marks.push([now, x]); while (marks.length > 2 && now - marks[0][0] > 20000) marks.shift();
-        const sec = (now - marks[0][0]) / 1000, left = (1 - x) * sec / (x - marks[0][1]);
-        $("text").textContent = wait ? "Жду ответа Telegram…" : sec > 3 && left > 0 && left < 36000 ? left < 60 ? "Осталось меньше минуты" : `Осталось около ${Math.round(left / 60)} мин` : "Начинаю…";
-      }, () => my === turn);
-    } finally { tg.disableClosingConfirmation(); if (since("7.7")) tg.enableVerticalSwipes(); lock && lock.release().catch(() => {}); }
+    if (!yes) { memo.drop(); if (performance.now() - t < 600) throw new Say("Telegram не начал скачивание", "Попробуй ещё раз."); return false; }
+    return feed(ticket, file, "Начинаю…");
   }
+};
+/* Отдаёт видео в начатую загрузку и показывает, сколько осталось. false: нажали «Отменить» */
+async function feed(ticket, file, first) {
+  const stop = new AbortController(), me = job = { ticket, stop }, marks = [];
+  tg.enableClosingConfirmation(); if (since("7.7")) tg.disableVerticalSwipes();
+  view("saving", "Сохраняю", first); ring(0);
+  const lock = navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => null);
+  try {
+    return await Promise.race([new Promise(k => stop.signal.addEventListener("abort", () => k(false))), Relay.send(ticket, file, (x, wait) => {
+      if (job !== me) return;
+      ring(x);
+      /* Остаток по скорости последних 20 секунд */
+      const now = performance.now(); if (wait) marks.length = 0; marks.push([now, x]); while (marks.length > 2 && now - marks[0][0] > 20000) marks.shift();
+      const sec = (now - marks[0][0]) / 1000, left = (1 - x) * sec / (x - marks[0][1]);
+      $("text").textContent = wait === "net" ? "Нет связи, жду…" : wait ? "Жду ответа Telegram…" : sec > 3 && left > 0 && left < 36000 ? left < 60 ? "Осталось меньше минуты" : `Осталось около ${Math.round(left / 60)} мин` : first;
+    }, stop.signal)]);
+  } catch (e) {
+    /* Загрузку на телефоне за собой убираем, иначе она останется висеть */
+    Relay.cancel(ticket);
+    if (e.gone) e.say = ["Сохранение прервалось", "Telegram был закрыт слишком долго. Попробуй ещё раз."];
+    throw e;
+  } finally {
+    if (job === me) job = null;
+    tg.disableClosingConfirmation(); if (since("7.7")) tg.enableVerticalSwipes(); lock && lock.then(l => l && l.release()).catch(() => {});
+  }
+}
+/* Начатое сохранение переживает перезагрузку страницы и выход из мини-аппа: ключ лежит в localStorage, готовое видео в IndexedDB на самом телефоне.
+   Стирается, как только видео сохранено, отменено или выбрано другое. */
+const memo = {
+  kept: null,
+  async base(mode, how) {
+    const db = await new Promise((k, f) => { const r = indexedDB.open("nemyl", 1); r.onupgradeneeded = () => r.result.createObjectStore("file"); r.onsuccess = () => k(r.result); r.onerror = () => f(r.error); });
+    try { return await new Promise((k, f) => { const t = db.transaction("file", mode), r = how(t.objectStore("file")); t.oncomplete = () => k(r.result); t.onerror = t.onabort = () => f(t.error); }); }
+    finally { db.close(); }
+  },
+  note(x) { try { x ? localStorage.setItem("job", JSON.stringify(x)) : localStorage.removeItem("job"); } catch {} },
+  read() { try { return JSON.parse(localStorage.getItem("job")); } catch { return null; } },
+  async keep({ key }, file) {
+    const j = { key, size: file.size, len: $("len").textContent, fact, ar: $("frame").style.getPropertyValue("--ar"), at: Date.now(), whole: this.kept === file };
+    this.note(j);
+    if (j.whole) return;
+    try {
+      await this.base("readwrite", s => s.put(file, "file")); this.kept = file;
+      if ((this.read() || {}).key === key) this.note({ ...j, whole: true });
+    } catch (e) { console.warn(e); trace.push("запомнить " + (e && e.name)); }
+  },
+  /* all = false: забываем только начатую загрузку, видео пригодится для новой попытки */
+  drop(all = true) { this.note(null); if (all) { this.kept = null; this.base("readwrite", s => s.clear()).catch(() => {}); } }
 };
 const choose = () => inTg && (android || other) ? "relay"
   : ios && navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.mp4", { type: "video/mp4" })] }) ? "share" : ios && inTg ? "relay" : "link";
@@ -273,23 +314,47 @@ $("pick").onclick = async e => {
 };
 $("file").onclick = () => { $("file").value = ""; };
 $("file").onchange = () => { const f = $("file").files[0]; if (f) take(f); };
-$("save").onclick = async () => {
-  if (!ready || $("save").disabled) return;
-  const way = choose(), my = turn, was = [state, $("title").textContent, $("text").textContent];
-  buzz(); $("save").disabled = true; diag = "";
+$("save").onclick = () => { if (ready && !$("save").disabled) { buzz(); act(choose()); } };
+$("stop").onclick = () => {
+  if (!job) return;
+  buzz(); const { ticket, stop } = job; stop.abort();
+  Relay.cancel(ticket).then(ok => { if (!ok && state === "ready") $("text").textContent = "Загрузка исчезнет с телефона через несколько минут"; });
+};
+/* Сохраняет и показывает, чем кончилось */
+async function act(way, go = ways[way]) {
+  const my = turn;
+  $("save").disabled = true; diag = "";
   try {
-    const ok = await ways[way]();
+    const ok = await go();
     if (my !== turn) return;
-    if (ok) { view("done", "Видео сохранено", way === "share" ? "" : "Ищи его в папке «Загрузки»"); buzz("success"); }
-    else if (state !== was[0]) view(...was);
+    if (ok) { memo.drop(); view("done", "Видео сохранено", way === "share" ? "" : "Ищи его в папке «Загрузки»"); buzz("success"); }
+    else if (state === "saving") { memo.drop(false); view("ready", "Сохранение отменено", "Загрузка исчезнет с телефона в течение минуты"); }
   } catch (e) {
     console.error(e);
     if (my !== turn) return;
+    memo.drop(false);
     diag = way + ": " + e.name + " " + e.message + (e.log ? " · " + [...new Set([...e.log.slice(0, 3), ...e.log.slice(-2)])].join(" · ") : "");
     if (inTg && way !== "relay") { other = true; net = Relay.probe(RELAY); }
     view("fail", ...(e.say || (way === "relay" ? ["Сохранение прервалось", "Попробуй ещё раз и не выходи из Telegram."] : ["Не удалось сохранить", "Попробуй ещё раз."]))); buzz("error");
   } finally { $("save").disabled = false; }
-};
+}
+/* Страницу открыли заново, а сохранение не закончено: продолжаем с того же места */
+(async () => {
+  const j = memo.read();
+  if (!j || !inTg || Date.now() - j.at > 864e5) return memo.drop();
+  const my = ++turn, ticket = { base: RELAY, key: j.key };
+  ratio(+j.ar || 9 / 16); view("work", "Возвращаюсь к сохранению");
+  const file = j.whole ? await memo.base("readonly", s => s.get("file")).catch(() => null) : null;
+  if (my !== turn) return;
+  if (!file || file.size !== j.size) {
+    Relay.cancel(ticket); memo.drop();
+    return view("fail", "Сохранение прервалось", "Выбери видео ещё раз.");
+  }
+  ready = memo.kept = file; fact = j.fact; $("len").textContent = j.len;
+  if (choose() !== "relay") other = true;
+  net = Promise.resolve(true); shot(file, my);
+  act("relay", () => feed(ticket, file, "Продолжаю…"));
+})();
 const eng = navigator.userAgent.match(/Chrome\/(\d+)|OS (\d+[_\d]*) like Mac/);
 const about = ["версия " + VERSION, where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", link: "загрузки", relay: "Telegram" }[choose()])].filter(Boolean).join(" · ");
 /* Технические подробности для разработчика: пять быстрых нажатий на заголовок */
