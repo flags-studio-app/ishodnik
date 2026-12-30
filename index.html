@@ -65,13 +65,13 @@ footer{margin-top:auto;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 <footer id="about"></footer>
 </main>
 <script src="patch.js?v=1"></script>
-<script src="send.js?v=1"></script>
+<script src="send.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.WebApp, inTg = !!(tg && tg.initData);
 const where = inTg ? tg.platform : "browser";
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
 const android = !ios && /Android/.test(navigator.userAgent);
-const VERSION = 7;
+const VERSION = 8;
 const RELAY = "https://nemyl.flags-studio.workers.dev";
 let ready = null, turn = 0, other = false, net = null;
 if (inTg) { tg.ready(); tg.expand(); }
@@ -109,8 +109,9 @@ async function copy(file, my) {
 async function open(file, my) {
   trace = [];
   const now = Date.now();
-  /* Копия начинается первой строкой: размер и дату файла спрашиваем только после этого, каждый вопрос занимает время */
-  const early = android && !system ? copy(file, my) : null, n = file.size;
+  /* Для сохранения через Telegram видео читается ещё раз по частям, поэтому на Android работаем с копией: она уже не зависит от файла телефона.
+     Копия начинается первой строкой: размер и дату файла спрашиваем только после этого, каждый вопрос занимает время */
+  const early = android && (!system || (inTg && file.size < 7e8)) ? copy(file, my) : null, n = file.size;
   trace.unshift(`${system ? "окно файлов" : "обычный выбор"}, ${file.type || "без типа"}, ${n} Б, дата ${Math.round((now - file.lastModified) / 1000)} с назад`);
   const done = early && await early;
   if (done && (!n || done.size === n)) return done;
@@ -177,12 +178,10 @@ const ways = {
     tg.enableClosingConfirmation(); $("choice").hidden = true; $("bar").value = 0; $("bar").hidden = false;
     $("title").textContent = "Сохраняю"; $("text").textContent = "Не закрывай это окно, пока файл не сохранится.";
     try {
-      const done = await Relay.send(ticket, file, (x, wait) => {
+      return await Relay.send(ticket, file, (x, wait) => {
         $("bar").value = x; $("save").textContent = `Сохраняю: ${Math.floor(x * 100)} %`;
         $("text").textContent = wait ? "Жду, когда Telegram начнёт скачивать." : "Не закрывай это окно, пока файл не сохранится.";
       }, () => my === turn);
-      if (!done) throw new Error("Telegram так и не начал скачивать");
-      return true;
     } finally { tg.disableClosingConfirmation(); $("choice").hidden = false; $("bar").hidden = true; lock && lock.release().catch(() => {}); }
   }
 };
@@ -225,7 +224,7 @@ $("save").onclick = async () => {
     if (my !== turn) { b.disabled = false; return; }
     $("title").textContent = "Не сохранилось";
     $("text").textContent = "Причина: " + (e.message || e.name) + ".";
-    $("about").textContent = about + " · " + way + ": " + e.name + " " + (e.message || "");
+    $("about").textContent = about + " · " + way + ": " + e.name + " " + (e.message || "") + (e.log ? " · " + [...new Set([...e.log.slice(0, 3), ...e.log.slice(-2)])].join(" · ") : "");
     if (inTg && way !== "relay") { other = true; $("via").hidden = false; net = Relay.probe(RELAY); $("text").textContent += " Нажми ещё раз: Telegram скачает файл другим способом."; }
   }
   b.disabled = false; b.textContent = "Сохранить видео";
