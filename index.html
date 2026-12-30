@@ -65,14 +65,13 @@ main:not([data-s=start]) #panel{display:none}
 .sheet h2{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.01em}
 .sheet p{margin-top:6px;color:var(--dim);text-wrap:balance}
 .sheet p.bad{color:var(--text)}
-#subs{list-style:none;padding:0;margin:18px 0 14px;display:grid;gap:8px;max-height:36vh;overflow:auto}
+#subs{list-style:none;padding:0;margin:18px 0 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:36vh;overflow:auto}
 #subs li{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 12px;border-radius:16px;background:var(--page);text-align:left}
 .ava{flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#2a6fb0;color:#fff;font-weight:600;font-size:19px;position:relative}
 .ava img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #subs div{flex:1;min-width:0}
-#subs b,#subs span.at{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
-#subs b{font-weight:600}
-#subs span.at{color:var(--dim);font-size:14px}
+#subs b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-weight:600;line-height:1.25}
+#subs span.at{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35;color:var(--dim);font-size:14px}
 #subs button{flex:none;width:auto;min-height:44px;padding:0 16px;font-size:15px;border-radius:12px}
 @keyframes dim{from{opacity:0}}
 @keyframes up{from{transform:translateY(60px);opacity:0}}
@@ -115,7 +114,7 @@ const $ = id => document.getElementById(id), tg = window.Telegram && Telegram.We
 const where = inTg ? tg.platform : "browser";
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || where === "ios";
 const android = !ios && /Android/.test(navigator.userAgent);
-const VERSION = 14;
+const VERSION = 15;
 const RELAY = "https://nemyl.flags-studio.workers.dev";
 let ready = null, fact = "", turn = 0, other = false, net = null, job = null;
 const since = v => inTg && tg.isVersionAtLeast(v);
@@ -270,6 +269,7 @@ const gate = {
     const was = !$("gate").hidden, on = need.length > 0 && (was || !job && state !== "work"), many = need.length > 1;
     if (was && !on) buzz("success");
     $("gate").hidden = !on; $("app").inert = on;
+    if (since("7.10")) tg.setBottomBarColor(on && tg.themeParams.section_bg_color || "secondary_bg_color");   // полоса под окном того же цвета, что и окно
     if (!on) return;
     $("gh").textContent = many ? "Подпишись на каналы" : "Подпишись на канал";
     $("gt").textContent = pressed ? "Пока не вижу подписки. Подпишись и вернись сюда." : "После этого бот откроется. Он бесплатный.";
