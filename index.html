@@ -79,12 +79,40 @@ function show(title, text, info, bad) {
   $("facts").hidden = !info;
 }
 
+/* Android иногда даёт прочитать файл только подряд, с начала до конца: кусок из середины он не открывает.
+   Тогда видео один раз копируется во временное хранилище браузера, и дальше работа идёт с копией. */
+let trace = [];
+async function open(file, my) {
+  trace = [`${file.type || "без типа"}, ${file.size} Б`];
+  const probe = async (name, a, b) => {
+    try { const n = (await file.slice(a, b).arrayBuffer()).byteLength; trace.push(name + " " + (n === b - a ? "да" : n)); return n === b - a; }
+    catch (e) { trace.push(name + " " + e.name); return false; }
+  };
+  const n = file.size;
+  if (n > 64 && await probe("начало", 0, 16) && await probe("середина", n >> 1, (n >> 1) + 16) && await probe("конец", n - 16, n)) return file;
+  for (let i = 0; i < 2; i++) {
+    let got = 0, shown = 0;
+    try {
+      const copy = await new Response(file.stream().pipeThrough(new TransformStream({
+        transform(c, k) {
+          got += c.length; k.enqueue(c);
+          if (my === turn && got - shown > 4e6) { shown = got; $("text").textContent = `Копирую видео: ${num(got / 1e6, 0)}${n ? " из " + num(n / 1e6, 0) : ""} МБ`; }
+        }
+      }))).blob();
+      trace.push("копия " + copy.size);
+      if (copy.size > 64) return copy;
+    } catch (e) { trace.push("копия " + e.name + " на " + got); }
+    await new Promise(k => setTimeout(k, 700));
+  }
+  const e = new Error("read"); e.unread = true; throw e;
+}
+
 async function take(file) {
   const my = ++turn;
-  ready = null; $("save").hidden = $("next").hidden = true;
+  ready = null; $("about").textContent = about; $("save").hidden = $("next").hidden = true;
   show("Готовлю…", file.name);
   try {
-    const r = await Patch.patch(file);
+    const r = await Patch.patch(await open(file, my));
     if (my !== turn) return;
     if (r.already) show("Этот файл уже подготовлен", "Его можно загружать в TikTok как есть.", r.info);
     else {
@@ -99,7 +127,12 @@ async function take(file) {
   } catch (e) {
     if (my !== turn) return;
     console.error(e);
-    show("Не получилось", e instanceof Patch.Problem ? e.message : "Не удалось прочитать файл: " + e.message, null, true);
+    if (e.unread && android) {
+      /* Без accept Android открывает «Файлы» вместо галереи: это другой путь к тому же видео */
+      $("file").removeAttribute("accept"); $("pick").textContent = "Выбрать через «Файлы»"; $("pick").classList.remove("two");
+      show("Телефон не отдал это видео", "Нажми кнопку ниже и найди его в папках телефона: DCIM, Movies или Download.", null, true);
+    } else show("Не получилось", e instanceof Patch.Problem ? e.message : e.unread ? "Устройство не дало прочитать этот файл. Попробуй другую копию видео." : "Ошибка: " + e.message, null, true);
+    $("about").textContent = about + " · " + trace.join(", ") + (e.unread || e instanceof Patch.Problem ? "" : " · " + e.name);
   }
 }
 
@@ -134,7 +167,8 @@ const ways = {
 const choose = () => ios ? (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.mp4", { type: "video/mp4" })] }) ? "share" : inTg ? null : "link")
   : inTg && android ? (window.showSaveFilePicker ? "dialog" : null) : "link";
 
-$("file").onchange = () => { const f = $("file").files[0]; if (f) take(f); $("file").value = ""; };
+$("file").onclick = () => { $("file").value = ""; };
+$("file").onchange = () => { const f = $("file").files[0]; if (f) take(f); };
 $("save").onclick = async () => {
   if (stuck) return tg.openLink(location.origin + location.pathname, { try_browser: "chrome" });
   if (!ready) return;
@@ -157,7 +191,8 @@ $("save").onclick = async () => {
   b.disabled = false; b.textContent = "Сохранить видео";
 };
 const eng = navigator.userAgent.match(/Chrome\/(\d+)|OS (\d+[_\d]*) like Mac/);
-$("about").textContent = ["проба 2", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
+const about = ["проба 3", where + (inTg ? " " + tg.version : ""), eng ? (eng[1] ? "Chrome " + eng[1] : "iOS " + eng[2].replace(/_/g, ".")) : "", "сохранение: " + ({ share: "меню «Поделиться»", dialog: "окно сохранения", link: "загрузки" }[choose()] || "нет")].filter(Boolean).join(" · ");
+$("about").textContent = about;
 </script>
 </body>
 </html>
